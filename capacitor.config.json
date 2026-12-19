@@ -1,6 +1,6 @@
 {
   "appId": "com.ultra.appdownloader",
-  "appName": "ULTRA APP DOWNLOADER",
+  "appName": "ULTRA AI AGENT",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

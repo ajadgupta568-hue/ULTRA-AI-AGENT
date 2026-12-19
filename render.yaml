@@ -1,8 +1,19 @@
 services:
   - type: web
-    name: ultra-app-downloader-inspector
+    name: ultra-ai-agent-backend
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPOSITORY
+        value: ajadgupta568-hue/ULTRA-AI-AGENT
+      - key: GITHUB_BUILD_BRANCH
+        value: main

@@ -1,4 +1,4 @@
-name: Build AI Studio APK
+name: Build ULTRA AI AGENT APK
 
 on:
   push:
@@ -51,6 +51,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AI-Studio-App-APK-${{ github.run_number }}
+          name: ULTRA-AI-AGENT-APK-${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
