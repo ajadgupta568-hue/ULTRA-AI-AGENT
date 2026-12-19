@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: Google AI Studio Share > Copy link URL to open by default
+        required: false
+        type: string
 
 jobs:
   build:
@@ -13,21 +18,35 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.14.3"
+      - name: Install dependencies
+        run: npm ci
+      - name: Build React app
+        env:
+          VITE_DEFAULT_APP_URL: ${{ inputs.app_url }}
+          VITE_API_BASE_URL: ${{ vars.AI_STUDIO_API_URL }}
+        run: npm run build
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
       - name: Build debug APK
-        working-directory: android-wrapper
+        working-directory: android
         run: gradle assembleDebug --no-daemon
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AI-Studio-App-APK
-          path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+          name: AI-Studio-App-APK-${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

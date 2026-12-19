@@ -1,16 +1,49 @@
-# AI Studio Android Wrapper
+# ULTRA APP DOWNLOADER
 
-This repository builds a small Android WebView app for the AI Studio app at
-<https://ai.studio/apps/e21dc7ef-1238-4ed3-b814-991442838a96?fullscreenApplet=true>.
+This project packages a React/TypeScript downloader UI as an Android app with
+Capacitor. It accepts official Google AI Studio share links such as
+`https://ai.studio/apps/<app-id>` and
+`https://aistudio.google.com/apps/<app-id>`.
 
-## Download the APK
+## What it can and cannot do
 
-Push to `main` or run **Build AI Studio APK** from the Actions tab. After the
-workflow succeeds, open its run and download the `AI-Studio-App-APK` artifact.
-The artifact contains `app-debug.apk`.
+- **Check link:** the optional FastAPI service makes a bounded public request to
+  the official AI Studio URL and reports whether it appears public, restricted,
+  or requires Google sign-in. This is best-effort; Google may require an
+  interactive browser sign-in even when an automated check cannot determine it.
+- **Download app:** opens the hosted AI Studio app in the device browser. The
+  browser is used intentionally so Google authentication is not bypassed or
+  embedded in an unsupported WebView.
+- **Build Android APK:** opens the GitHub Actions workflow and copies the
+  entered share link. Sign in to GitHub, choose **Build AI Studio APK**, paste
+  the `app_url` input, then download the APK artifact from the completed run.
+  GitHub credentials are never stored in the app.
+- **Source code:** a share link is not a source export. This project does not
+  scrape private source or claim that a wrapper contains the original app's
+  source code.
 
-The artifact is a build download, not a permanent public download URL. For a
-stable public link, publish the APK as a GitHub Release asset.
+The APK is a compatible launcher/wrapper, not a way to extract an AI Studio
+project. App features that require Google sign-in, APIs, cookies, or unsupported
+browser capabilities continue to depend on Google's hosted app and browser.
+Never put Gemini API keys in a client app; keys found in a public preview should
+be considered exposed and rotated.
 
-The original ULTRA AI AGENT project remains packaged in
+## Build the Android app
+
+Push to `main` or run **Build AI Studio APK** from Actions. For a link-specific
+default screen, manually dispatch the workflow with the optional `app_url`
+input. The workflow builds the React UI, syncs Capacitor, assembles the Android
+APK, and uploads it as an artifact.
+
+## Enable public link inspection
+
+Deploy `render.yaml` to Render to create the FastAPI inspector. Then set the
+repository Actions variable `AI_STUDIO_API_URL` to the deployed service URL.
+Without that variable, link syntax is still checked locally, but public access
+cannot be independently confirmed by the APK.
+
+The inspector only requests HTTPS URLs on the official AI Studio app-share
+hosts, follows redirects only to approved Google hosts, has a response size
+limit, and never accepts credentials or cookies. It does not fetch/export
+project source. The original ULTRA AI AGENT project remains in
 [`ULTRA_AI_AGENT_V4_APK_Ready.zip`](ULTRA_AI_AGENT_V4_APK_Ready.zip).

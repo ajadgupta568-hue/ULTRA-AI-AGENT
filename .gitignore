@@ -2,6 +2,13 @@
 .gradle/
 build/
 .kotlin/
+node_modules/
+dist/
+android/.gradle/
+android/app/build/
+android/build/
+__pycache__/
+*.py[cod]
 
 # Local configuration file (sdk path, etc)
 local.properties
