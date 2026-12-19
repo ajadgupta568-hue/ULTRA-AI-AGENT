@@ -47,3 +47,18 @@ hosts, follows redirects only to approved Google hosts, has a response size
 limit, and never accepts credentials or cookies. It does not fetch/export
 project source. The original ULTRA AI AGENT project remains in
 [`ULTRA_AI_AGENT_V4_APK_Ready.zip`](ULTRA_AI_AGENT_V4_APK_Ready.zip).
+
+## Enable server-assisted APK downloads
+
+Set these Render environment variables to allow `BUILD ANDROID APK` to start
+and poll GitHub Actions, then stream the finished APK to the app:
+
+- `GITHUB_TOKEN`: a fine-grained GitHub token with Actions read/write permission
+  for this repository.
+- `GITHUB_REPOSITORY`: `ajadgupta568-hue/ULTRA-AI-AGENT`.
+- `GITHUB_BUILD_BRANCH`: the branch containing the Android workflow.
+
+When `VITE_API_BASE_URL` is set to the deployed inspector, the button starts a
+real workflow and polls it. The backend extracts `app-debug.apk` from the
+GitHub Actions artifact ZIP and streams it to the browser. It never receives or
+stores Google passwords or AI Studio source. The token remains on the server.

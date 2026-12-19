@@ -39,6 +39,10 @@ jobs:
           VITE_DEFAULT_APP_URL: ${{ inputs.app_url }}
           VITE_API_BASE_URL: ${{ vars.AI_STUDIO_API_URL }}
         run: npm run build
+      - name: Configure hosted app wrapper
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: npm run configure:app
       - name: Sync Capacitor Android project
         run: npx cap sync android
       - name: Build debug APK

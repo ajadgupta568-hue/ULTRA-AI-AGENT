@@ -13,6 +13,21 @@ type Inspection = {
   warning: string | null;
 };
 
+type BuildResponse = {
+  run_id: number;
+  status_url: string;
+  download_url: string;
+};
+
+type BuildStatus = {
+  run_id: number;
+  status: "queued" | "in_progress" | "completed" | string;
+  conclusion: "success" | "failure" | "cancelled" | "timed_out" | "skipped" | string | null;
+  web_url: string;
+  artifact: { id: number; name: string; size: number } | null;
+  download_url: string | null;
+};
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const ACTIONS_URL =
   "https://github.com/ajadgupta568-hue/ULTRA-AI-AGENT/actions/workflows/android.yml";
@@ -32,6 +47,8 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [buildRequested, setBuildRequested] = useState(false);
+  const [buildStatus, setBuildStatus] = useState<BuildStatus | null>(null);
+  const [buildBusy, setBuildBusy] = useState(false);
   const parsed = useMemo(() => parseAiStudioShareLink(link), [link]);
 
   async function pasteLink() {
@@ -127,6 +144,46 @@ export default function App() {
       setMessage("Check a valid Google AI Studio share link first.");
       return;
     }
+
+    if (API_BASE) {
+      setBuildBusy(true);
+      setBuildRequested(true);
+      setBuildStatus(null);
+      setMessage("Starting the server-assisted Android wrapper build...");
+      try {
+        const response = await fetch(`${API_BASE}/api/build`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: parsed.url }),
+        });
+        const data = (await response.json()) as BuildResponse & { detail?: string };
+        if (!response.ok) throw new Error(data.detail ?? "The server could not start the APK build.");
+
+        setMessage(`APK build started (GitHub run ${data.run_id}).`);
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 5000));
+          const statusResponse = await fetch(`${API_BASE}/api/build/${data.run_id}`);
+          const status = (await statusResponse.json()) as BuildStatus & { detail?: string };
+          if (!statusResponse.ok) throw new Error(status.detail ?? "Could not read build status.");
+          setBuildStatus(status);
+          if (status.status === "completed") {
+            if (status.conclusion === "success" && status.download_url) {
+              setMessage("APK build completed. Download is ready.");
+            } else {
+              setMessage("APK build ended without a successful APK.");
+            }
+            break;
+          }
+          setMessage(`APK build in progress (${status.status})...`);
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Could not start the APK build.");
+      } finally {
+        setBuildBusy(false);
+      }
+      return;
+    }
+
     try {
       await Clipboard.write({ string: parsed.url });
       if (Capacitor.isNativePlatform()) {
@@ -199,9 +256,9 @@ export default function App() {
             ↗ <span>OPEN HOSTED APP</span>
           </button>
         </div>
-        <button className="button button-build" onClick={startBuild} disabled={!parsed}>
+        <button className="button button-build" onClick={startBuild} disabled={!parsed || buildBusy}>
           <span className="build-icon">▣</span>
-          <span>BUILD ANDROID APK</span>
+          <span>{buildBusy ? "BUILDING ANDROID APK…" : "BUILD ANDROID APK"}</span>
           <span className="arrow">→</span>
         </button>
         {message && <p className="notice" role="status">{message}</p>}
@@ -232,6 +289,28 @@ export default function App() {
             ↓ <span>OPEN APK BUILD RUNS</span>
           </button>
           <p className="security-note">Credentials stay with Google. This app never asks for Google passwords or attempts to extract private source. A preview wrapper does not contain the original app’s source code or server-side secrets.</p>
+        </section>
+      )}
+
+      {buildStatus && (
+        <section className="panel results" aria-live="polite">
+          <div className="section-title">
+            <span className="step">04</span>
+            <div><p className="eyebrow">APK BUILD</p><h3>Build result</h3></div>
+          </div>
+          <dl className="report">
+            <div><dt>GitHub run</dt><dd>#{buildStatus.run_id}</dd></div>
+            <div><dt>Status</dt><dd>{buildStatus.status}</dd></div>
+            <div><dt>Conclusion</dt><dd>{buildStatus.conclusion ?? "Still running"}</dd></div>
+            {buildStatus.artifact && <div><dt>Artifact</dt><dd>{buildStatus.artifact.name} ({Math.round(buildStatus.artifact.size / 1024)} KB ZIP)</dd></div>}
+          </dl>
+          {buildStatus.download_url ? (
+            <a className="button button-primary apk-download" href={`${API_BASE}${buildStatus.download_url}`}>
+              ↓ <span>DOWNLOAD APP APK</span>
+            </a>
+          ) : (
+            <p className="notice">APK is not downloadable yet. Keep this screen open or check the build status again.</p>
+          )}
         </section>
       )}
 

@@ -1,11 +1,15 @@
 import asyncio
+import io
+import os
 import re
+import zipfile
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 AI_STUDIO_HOSTS = {"ai.studio", "aistudio.google.com"}
@@ -96,6 +100,23 @@ async def read_limited(response: httpx.Response) -> bytes:
         if len(body) >= MAX_HTML_BYTES:
             break
     return bytes(body)
+
+
+def github_config() -> tuple[str, str, str] | None:
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    repository = os.getenv("GITHUB_REPOSITORY", "").strip()
+    branch = os.getenv("GITHUB_BUILD_BRANCH", "main").strip()
+    if not token or not repository:
+        return None
+    return token, repository, branch
+
+
+class BuildRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class BuildStatusRequest(BaseModel):
+    run_id: int = Field(gt=0)
 
 
 def make_result(
@@ -211,3 +232,165 @@ async def inspect_link(request: InspectRequest) -> dict:
         return make_result("unknown", None, "The public preview could not be reached.")
 
     return make_result("unknown", None, "The preview exceeded the redirect limit.")
+
+
+@app.post("/api/build")
+async def start_build(request: BuildRequest) -> dict:
+    app_url = validate_share_url(request.url)
+    config = github_config()
+    if config is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Server build is not configured. Configure GITHUB_TOKEN and GITHUB_REPOSITORY.",
+        )
+    token, repository, branch = config
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(15.0),
+        headers=headers,
+    ) as client:
+        list_response = await client.get(
+            f"https://api.github.com/repos/{repository}/actions/runs",
+            params={"branch": branch, "event": "workflow_dispatch", "per_page": 5},
+        )
+        list_response.raise_for_status()
+        previous_ids = {
+            int(run["id"])
+            for run in list_response.json().get("workflow_runs", [])
+        }
+
+        dispatch_response = await client.post(
+            f"https://api.github.com/repos/{repository}/actions/workflows/android.yml/dispatches",
+            json={"ref": branch, "inputs": {"app_url": app_url}},
+        )
+        if dispatch_response.status_code not in (204, 201):
+            raise HTTPException(
+                status_code=502,
+                detail=f"GitHub could not start the APK build (HTTP {dispatch_response.status_code}).",
+            )
+
+        run_id: int | None = None
+        for _ in range(12):
+            await asyncio.sleep(2)
+            latest_response = await client.get(
+                f"https://api.github.com/repos/{repository}/actions/runs",
+                params={"branch": branch, "event": "workflow_dispatch", "per_page": 10},
+            )
+            latest_response.raise_for_status()
+            for run in latest_response.json().get("workflow_runs", []):
+                run_id_candidate = int(run["id"])
+                if run_id_candidate not in previous_ids:
+                    run_id = run_id_candidate
+                    break
+            if run_id is not None:
+                break
+
+    if run_id is None:
+        raise HTTPException(
+            status_code=202,
+            detail="The APK build was requested, but GitHub has not exposed its run ID yet.",
+        )
+    return {
+        "run_id": run_id,
+        "status_url": f"/api/build/{run_id}",
+        "download_url": f"/api/build/{run_id}/download",
+    }
+
+
+@app.get("/api/build/{run_id}")
+async def get_build_status(run_id: int) -> dict:
+    config = github_config()
+    if config is None:
+        raise HTTPException(status_code=503, detail="Server build is not configured.")
+    token, repository, _ = config
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), headers=headers) as client:
+        response = await client.get(
+            f"https://api.github.com/repos/{repository}/actions/runs/{run_id}"
+        )
+        response.raise_for_status()
+        run = response.json()
+        artifact = None
+        if run.get("status") == "completed" and run.get("conclusion") == "success":
+            artifacts_response = await client.get(
+                f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts",
+                params={"per_page": 100},
+            )
+            artifacts_response.raise_for_status()
+            for item in artifacts_response.json().get("artifacts", []):
+                if not item.get("expired") and str(item.get("name", "")).startswith(
+                    "AI-Studio-App-APK"
+                ):
+                    artifact = {
+                        "id": int(item["id"]),
+                        "name": item["name"],
+                        "size": int(item.get("size_in_bytes", 0)),
+                    }
+                    break
+    return {
+        "run_id": run_id,
+        "status": run.get("status"),
+        "conclusion": run.get("conclusion"),
+        "web_url": run.get("html_url"),
+        "artifact": artifact,
+        "download_url": (
+            f"/api/build/{run_id}/download" if artifact is not None else None
+        ),
+    }
+
+
+@app.get("/api/build/{run_id}/download")
+async def download_build(run_id: int) -> StreamingResponse:
+    status = await get_build_status(run_id)
+    artifact = status.get("artifact")
+    if status.get("status") != "completed" or status.get("conclusion") != "success":
+        raise HTTPException(status_code=409, detail="The APK build is not complete.")
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="The APK artifact was not found.")
+
+    config = github_config()
+    if config is None:
+        raise HTTPException(status_code=503, detail="Server build is not configured.")
+    token, repository, _ = config
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(60.0),
+        headers=headers,
+        follow_redirects=True,
+    ) as client:
+        artifact_response = await client.get(
+            f"https://api.github.com/repos/{repository}/actions/artifacts/{artifact['id']}/zip"
+        )
+        artifact_response.raise_for_status()
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(artifact_response.content)) as archive:
+            candidates = [
+                name
+                for name in archive.namelist()
+                if name.lower().endswith(".apk")
+            ]
+            if not candidates:
+                raise HTTPException(status_code=404, detail="The artifact contains no APK.")
+            apk = archive.read(candidates[0])
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=502, detail="GitHub returned an invalid artifact ZIP.") from None
+
+    return StreamingResponse(
+        io.BytesIO(apk),
+        media_type="application/vnd.android.package-archive",
+        headers={"Content-Disposition": 'attachment; filename="ultra-app-downloader.apk"'},
+    )
