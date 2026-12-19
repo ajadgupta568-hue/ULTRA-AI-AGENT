@@ -56,6 +56,7 @@ textarea:focus { border-color: rgba(104, 240, 203, .65); box-shadow: 0 0 0 3px r
 .button-build { width: 100%; justify-content: flex-start; margin-top: 10px; padding: 0 14px; border-color: rgba(164, 138, 255, .35); color: #e3dcff; background: linear-gradient(100deg, rgba(115, 86, 191, .22), rgba(70, 57, 118, .14)); }
 .result-download { width: 100%; margin-top: 11px; }
 .apk-download { width: 100%; margin-top: 11px; text-decoration: none; }
+.button-download { width: 100%; margin-top: 10px; border-color: rgba(104, 240, 203, .32); color: #09151b; background: linear-gradient(110deg, #68f0cb, #96f4df); }
 .build-icon { color: #beaaff; font-size: 15px; }
 .arrow { margin-left: auto; color: #beaaff; font-size: 16px; }
 .spinner { width: 12px; height: 12px; border: 2px solid rgba(104, 240, 203, .3); border-top-color: var(--mint); border-radius: 50%; animation: spin .75s linear infinite; }

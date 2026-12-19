@@ -31,6 +31,8 @@ type BuildStatus = {
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 const ACTIONS_URL =
   "https://github.com/ajadgupta568-hue/ULTRA-AI-AGENT/actions/workflows/android.yml";
+const ULTRA_APK_URL =
+  "https://github.com/ajadgupta568-hue/ULTRA-AI-AGENT/releases/download/ultra-app-downloader-v1/app-debug.apk";
 const DEFAULT_LINK = import.meta.env.VITE_DEFAULT_APP_URL ?? "";
 
 const accessLabels: Record<Inspection["access_status"], string> = {
@@ -111,19 +113,22 @@ export default function App() {
     }
   }
 
-  async function openApp() {
-    if (!parsed) {
-      setMessage("Check a valid Google AI Studio share link first.");
-      return;
-    }
+  async function downloadUltraApp() {
+    setBuildRequested(true);
+    setMessage("Starting ULTRA APP DOWNLOADER APK download...");
     try {
       if (Capacitor.isNativePlatform()) {
-        await Browser.open({ url: parsed.url, presentationStyle: "popover" });
+        await Browser.open({ url: ULTRA_APK_URL });
       } else {
-        window.open(parsed.url, "_blank", "noopener,noreferrer");
+        const anchor = document.createElement("a");
+        anchor.href = ULTRA_APK_URL;
+        anchor.download = "ULTRA-APP-DOWNLOADER.apk";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
       }
     } catch {
-      setMessage("Could not open the link. Copy it and open it in your browser.");
+      setMessage("Could not start the download. Open the release link in your browser.");
     }
   }
 
@@ -252,14 +257,18 @@ export default function App() {
           <button className="button button-secondary" onClick={checkLink} disabled={busy}>
             {busy ? <span className="spinner" /> : "⌕"} <span>{busy ? "CHECKING…" : "CHECK LINK"}</span>
           </button>
-          <button className="button button-primary" onClick={openApp} disabled={!parsed}>
-            ↗ <span>OPEN HOSTED APP</span>
+          <button className="button button-primary" onClick={startBuild} disabled={!parsed || buildBusy}>
+            ↓ <span>{buildBusy ? "STARTING DOWNLOAD…" : "DOWNLOAD APP"}</span>
           </button>
         </div>
         <button className="button button-build" onClick={startBuild} disabled={!parsed || buildBusy}>
           <span className="build-icon">▣</span>
           <span>{buildBusy ? "BUILDING ANDROID APK…" : "BUILD ANDROID APK"}</span>
           <span className="arrow">→</span>
+        </button>
+        <button className="button button-download" onClick={downloadUltraApp}>
+          <span>↓</span>
+          <span>DOWNLOAD ULTRA APP DOWNLOADER APK</span>
         </button>
         {message && <p className="notice" role="status">{message}</p>}
       </section>
