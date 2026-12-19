@@ -1,0 +1,29 @@
+{
+  "name": "ultra-app-downloader",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "configure:app": "node scripts/configure-build.mjs",
+    "cap:add:android": "cap add android",
+    "cap:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/clipboard": "8.0.1",
+    "@capacitor/core": "8.7.1",
+    "@vitejs/plugin-react": "6.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2"
+  }
+}
