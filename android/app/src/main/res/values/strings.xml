@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ULTRA APP DOWNLOADER</string>
-    <string name="title_activity_main">ULTRA APP DOWNLOADER</string>
+    <string name="app_name">ULTRA AI AGENT</string>
+    <string name="title_activity_main">ULTRA AI AGENT</string>
     <string name="package_name">com.ultra.appdownloader</string>
     <string name="custom_url_scheme">com.ultra.appdownloader</string>
 </resources>

@@ -1,64 +1,53 @@
-# ULTRA APP DOWNLOADER
+# ULTRA AI AGENT
 
-This project packages a React/TypeScript downloader UI as an Android app with
-Capacitor. It accepts official Google AI Studio share links such as
-`https://ai.studio/apps/<app-id>` and
-`https://aistudio.google.com/apps/<app-id>`.
+One Android app with two tools: **ULTRA AI Assistant** for text and voice chat,
+and **AI Studio APK Downloader** for checking official AI Studio share links
+and building hosted-app wrappers.
 
-## What it can and cannot do
+The app is built with React, TypeScript, Capacitor, and Android. The FastAPI
+backend provides Gemini chat, best-effort public-link inspection, and optional
+GitHub Actions build/download support.
 
-- **Check link:** the optional FastAPI service makes a bounded public request to
-  the official AI Studio URL and reports whether it appears public, restricted,
-  or requires Google sign-in. This is best-effort; Google may require an
-  interactive browser sign-in even when an automated check cannot determine it.
-- **Download app:** opens the hosted AI Studio app in the device browser. The
-  browser is used intentionally so Google authentication is not bypassed or
-  embedded in an unsupported WebView.
-- **Build Android APK:** opens the GitHub Actions workflow and copies the
-  entered share link. Sign in to GitHub, choose **Build AI Studio APK**, paste
-  the `app_url` input, then download the APK artifact from the completed run.
-  GitHub credentials are never stored in the app.
-- **Source code:** a share link is not a source export. This project does not
-  scrape private source or claim that a wrapper contains the original app's
-  source code.
+## Features and boundaries
 
-The APK is a compatible launcher/wrapper, not a way to extract an AI Studio
-project. App features that require Google sign-in, APIs, cookies, or unsupported
-browser capabilities continue to depend on Google's hosted app and browser.
-Never put Gemini API keys in a client app; keys found in a public preview should
-be considered exposed and rotated.
+- Chat in Hindi, Hinglish, or English; voice input uses the device's available
+  speech-recognition service and spoken replies use Android text-to-speech.
+- Chat history is stored locally on the device and can be cleared in Settings.
+- AI Studio links must use `https://ai.studio/apps/<id>` or
+  `https://aistudio.google.com/apps/<id>`.
+- Share URLs are hosted previews, not source-code exports. A generated APK
+  wraps the public hosted app; it does not extract project files or bypass
+  Google sign-in.
+- Gemini and GitHub credentials stay on the backend, never in the app APK.
 
-## Build the Android app
+## Configure the backend
 
-Push to `main` or run **Build AI Studio APK** from Actions. For a link-specific
-default screen, manually dispatch the workflow with the optional `app_url`
-input. The workflow builds the React UI, syncs Capacitor, assembles the Android
-APK, and uploads it as an artifact.
+Deploy `render.yaml` to Render (service root: `backend`) or run locally:
 
-## Enable public link inspection
+```sh
+uvicorn app:app --app-dir backend --host 0.0.0.0 --port 8000
+```
 
-Deploy `render.yaml` to Render to create the FastAPI inspector. Then set the
-repository Actions variable `AI_STUDIO_API_URL` to the deployed service URL.
-Without that variable, link syntax is still checked locally, but public access
-cannot be independently confirmed by the APK.
+In the backend environment, set:
 
-The inspector only requests HTTPS URLs on the official AI Studio app-share
-hosts, follows redirects only to approved Google hosts, has a response size
-limit, and never accepts credentials or cookies. It does not fetch/export
-project source. The original ULTRA AI AGENT project remains in
-[`ULTRA_AI_AGENT_V4_APK_Ready.zip`](ULTRA_AI_AGENT_V4_APK_Ready.zip).
+- `GEMINI_API_KEY` to a server-side Gemini API key to enable chat.
+- `GEMINI_MODEL` (optional; defaults to `gemini-2.5-flash`).
+- `GITHUB_TOKEN` with Actions read/write access to the target repository for
+  server-assisted APK creation and download.
+- `GITHUB_REPOSITORY` (default configured in `render.yaml`).
+- `GITHUB_BUILD_BRANCH` to the branch that contains the build workflow.
 
-## Enable server-assisted APK downloads
+In app **Settings**, enter the backend's HTTPS URL and save. This value is
+stored locally on that device. The client never asks for or stores Gemini or
+GitHub secrets.
 
-Set these Render environment variables to allow `BUILD ANDROID APK` to start
-and poll GitHub Actions, then stream the finished APK to the app:
+## Build Android APK
 
-- `GITHUB_TOKEN`: a fine-grained GitHub token with Actions read/write permission
-  for this repository.
-- `GITHUB_REPOSITORY`: `ajadgupta568-hue/ULTRA-AI-AGENT`.
-- `GITHUB_BUILD_BRANCH`: the branch containing the Android workflow.
+The `Build ULTRA AI AGENT APK` workflow installs dependencies, builds the React
+interface, syncs Capacitor, assembles the Android APK, and uploads an artifact.
+The app can request a link-specific wrapper from the backend; the backend
+dispatches this workflow and streams the completed APK artifact to the app.
 
-When `VITE_API_BASE_URL` is set to the deployed inspector, the button starts a
-real workflow and polls it. The backend extracts `app-debug.apk` from the
-GitHub Actions artifact ZIP and streams it to the browser. It never receives or
-stores Google passwords or AI Studio source. The token remains on the server.
+For local development, set `GEMINI_API_KEY` in the backend environment and run
+`npm install`, `npm run build`, and `npx cap sync android`. Do not put keys in
+Vite `VITE_*` variables or commit them.

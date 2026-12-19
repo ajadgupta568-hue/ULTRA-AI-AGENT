@@ -115,8 +115,14 @@ class BuildRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
-class BuildStatusRequest(BaseModel):
-    run_id: int = Field(gt=0)
+class ChatTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AssistantChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
 
 
 def make_result(
@@ -143,6 +149,94 @@ def make_result(
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/assistant/status")
+async def assistant_status() -> dict[str, str | bool]:
+    return {
+        "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+        "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+    }
+
+
+@app.post("/api/assistant/chat")
+async def assistant_chat(request: AssistantChatRequest) -> dict[str, str]:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Assistant is not configured. Add GEMINI_API_KEY to the backend environment.",
+        )
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    contents = [
+        {
+            "role": "model" if turn.role == "assistant" else "user",
+            "parts": [{"text": turn.content.strip()}],
+        }
+        for turn in request.history[-16:]
+    ]
+    contents.append({"role": "user", "parts": [{"text": request.message.strip()}]})
+    payload = {
+        "systemInstruction": {
+            "parts": [
+                {
+                    "text": (
+                        "You are ULTRA AI Agent, a helpful personal assistant. "
+                        "Reply naturally and concisely in the language used by the user, "
+                        "including Hindi or Hinglish. Do not claim to control the device "
+                        "or perform actions unless a tool explicitly confirms it."
+                    )
+                }
+            ]
+        },
+        "contents": contents,
+        "generationConfig": {"temperature": 0.6, "maxOutputTokens": 2048},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
+            response = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                params={"key": api_key},
+                json=payload,
+            )
+        if response.status_code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Gemini request limit reached. Try again shortly.",
+            )
+        if response.status_code in (401, 403):
+            raise HTTPException(
+                status_code=503,
+                detail="Gemini backend credentials are invalid or not authorized.",
+            )
+        response.raise_for_status()
+        data = response.json()
+        answer = "".join(
+            part.get("text", "")
+            for part in data["candidates"][0]["content"]["parts"]
+            if isinstance(part.get("text"), str)
+        ).strip()
+        if not answer:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned no text for this reply.",
+            )
+        return {"reply": answer, "model": model}
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Gemini response timed out.") from None
+    except httpx.HTTPStatusError:
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini could not complete the request.",
+        ) from None
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini returned an unreadable response.",
+        ) from None
 
 
 @app.post("/api/inspect")
@@ -328,7 +422,7 @@ async def get_build_status(run_id: int) -> dict:
             artifacts_response.raise_for_status()
             for item in artifacts_response.json().get("artifacts", []):
                 if not item.get("expired") and str(item.get("name", "")).startswith(
-                    "AI-Studio-App-APK"
+                    "ULTRA-AI-AGENT-APK"
                 ):
                     artifact = {
                         "id": int(item["id"]),

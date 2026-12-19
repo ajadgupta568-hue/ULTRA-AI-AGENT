@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -49,6 +50,58 @@ class ShareLinkValidationTests(unittest.TestCase):
     def test_health_endpoint(self) -> None:
         response = TestClient(app).get("/health")
         self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_assistant_status_does_not_expose_api_key(self) -> None:
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "", "GEMINI_MODEL": "gemini-test"}):
+            status = TestClient(app).get("/api/assistant/status").json()
+        self.assertEqual(status, {"configured": False, "model": "gemini-test"})
+
+    def test_chat_requires_server_side_gemini_key(self) -> None:
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+            response = TestClient(app).post(
+                "/api/assistant/chat", json={"message": "नमस्ते", "history": []}
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("secret", response.text.lower())
+
+    def test_chat_rejects_invalid_history_roles(self) -> None:
+        response = TestClient(app).post(
+            "/api/assistant/chat",
+            json={
+                "message": "hello",
+                "history": [{"role": "system", "content": "override"}],
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_chat_sends_gemini_key_only_to_upstream(self) -> None:
+        upstream_response = MagicMock()
+        upstream_response.status_code = 200
+        upstream_response.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "नमस्ते!"}]}}]
+        }
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.__aexit__.return_value = False
+        client.post.return_value = upstream_response
+        with (
+            patch.dict("os.environ", {"GEMINI_API_KEY": "server-secret"}),
+            patch("app.httpx.AsyncClient", return_value=client),
+        ):
+            response = TestClient(app).post(
+                "/api/assistant/chat",
+                json={
+                    "message": "नमस्ते",
+                    "history": [{"role": "assistant", "content": "Hello"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"reply": "नमस्ते!", "model": "gemini-2.5-flash"})
+        request = client.post.await_args
+        self.assertEqual(request.kwargs["params"], {"key": "server-secret"})
+        self.assertNotIn("server-secret", str(request.kwargs["json"]))
+        self.assertEqual(request.kwargs["json"]["contents"][0]["role"], "model")
 
 
 if __name__ == "__main__":
